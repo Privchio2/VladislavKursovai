@@ -1,0 +1,24 @@
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{BC8A1FFA-BEE3-4634-8014-F334798102B3}") = "MaxFlow", "MaxFlow.vcxproj", "{AB9C8FEF-31E0-4659-A9C8-122A194E7342}"
+EndProject
+Project("{BC8A1FFA-BEE3-4634-8014-F334798102B3}") = "AlgorithmTests", "tests\AlgorithmTests.vcxproj", "{BD1E38A7-20BC-4CAC-9BEF-C1D21BC88CB4}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|x64 = Debug|x64
+		Release|x64 = Release|x64
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{AB9C8FEF-31E0-4659-A9C8-122A194E7342}.Debug|x64.ActiveCfg = Debug|x64
+		{AB9C8FEF-31E0-4659-A9C8-122A194E7342}.Debug|x64.Build.0 = Debug|x64
+		{AB9C8FEF-31E0-4659-A9C8-122A194E7342}.Release|x64.ActiveCfg = Release|x64
+		{AB9C8FEF-31E0-4659-A9C8-122A194E7342}.Release|x64.Build.0 = Release|x64
+		{BD1E38A7-20BC-4CAC-9BEF-C1D21BC88CB4}.Debug|x64.ActiveCfg = Debug|x64
+		{BD1E38A7-20BC-4CAC-9BEF-C1D21BC88CB4}.Debug|x64.Build.0 = Debug|x64
+		{BD1E38A7-20BC-4CAC-9BEF-C1D21BC88CB4}.Release|x64.ActiveCfg = Release|x64
+		{BD1E38A7-20BC-4CAC-9BEF-C1D21BC88CB4}.Release|x64.Build.0 = Release|x64
+	EndGlobalSection
+EndGlobal
