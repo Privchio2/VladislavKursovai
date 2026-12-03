@@ -1,6 +1,7 @@
 """Сцены и границы реплик для звука, титров и графики."""
 
 import re
+from functools import lru_cache
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -9,6 +10,7 @@ FPS = 24
 DURATIONS = (34, 52, 54, 56, 48, 48, 83, 55, 83, 54, 54, 54, 54, 38, 40)
 
 
+@lru_cache(maxsize=1)
 def scenes():
     sections = re.split(r"^## (\d{2})\. (.+)$", (ROOT / "script.md").read_text(encoding="utf-8"), flags=re.M)
     if len(sections) != 46:

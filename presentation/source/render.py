@@ -64,6 +64,13 @@ def timing():
 
 
 @lru_cache(maxsize=15)
+def graphic_clock(scene):
+    _, duration, narration = scenes()[scene - 1]
+    return ([0, *timing()[scene - 1], duration],
+            [0, *boundaries(narration, duration), duration])
+
+
+@lru_cache(maxsize=15)
 def captions(scene):
     _, _, narration = scenes()[scene - 1]
     marks = timing()[scene - 1]
@@ -86,7 +93,12 @@ def frame(scene, title, seconds, duration, show_captions):
         from theory import draw
     else:
         from application import draw
-    draw(im, scene, seconds / duration, seconds)
+    if not show_captions:
+        audio_times, reference_times = graphic_clock(scene)
+        drawing_time = float(np.interp(seconds, audio_times, reference_times))
+    else:
+        drawing_time = seconds
+    draw(im, scene, drawing_time / duration, drawing_time)
     d = ImageDraw.Draw(im)
     if show_captions:
         for start, end, lines in captions(scene):
@@ -157,12 +169,12 @@ def mux(paths, has_voice):
     if has_voice:
         command.extend([
             "-i", str(ROOT / "voiceover.wav"), "-filter_complex",
-            "[1:a]volume=0.56[bed];[2:a]pan=stereo|c0=c0|c1=c0[voice];"
+            "[1:a]volume=0.95[bed];[2:a]pan=stereo|c0=c0|c1=c0[voice];"
             "[bed][voice]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.86[a]",
             "-map", "0:v", "-map", "[a]",
         ])
     else:
-        command.extend(["-map", "0:v", "-map", "1:a", "-af", "volume=0.9"])
+        command.extend(["-map", "0:v", "-map", "1:a", "-af", "volume=4.2"])
     output = ROOT / ("presentation.mp4" if has_voice else "presentation-preview.mp4")
     chapter_path = BUILD / "chapters.txt"
     starts = list(accumulate((0, *DURATIONS)))
@@ -175,7 +187,7 @@ def mux(paths, has_voice):
     command[inputs_end:inputs_end] = ["-i", str(chapter_path)]
     command.extend([
         "-map_chapters", "3" if has_voice else "2", "-c:v", "copy", "-c:a", "aac",
-        "-b:a", "192k", "-movflags", "+faststart", str(output),
+        "-b:a", "192k" if has_voice else "128k", "-movflags", "+faststart", str(output),
     ])
     subprocess.run(command, check=True)
     print(output)
