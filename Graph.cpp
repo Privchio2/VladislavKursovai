@@ -7,11 +7,11 @@ int Graph::VertexCount() const
 
 bool Graph::AddVertex()
 {
-    if (vertexCount == MaxVertices)
-        return false;
+    bool canAdd = vertexCount < MaxVertices;
+    if (canAdd)
+        ++vertexCount;
 
-    ++vertexCount;
-    return true;
+    return canAdd;
 }
 
 void Graph::Clear()
@@ -25,19 +25,16 @@ void Graph::Clear()
 
 bool Graph::SetCapacity(int from, int to, int capacity)
 {
-    if (!HasVertex(from) || !HasVertex(to) || from == to || capacity < 0)
-        return false;
+    bool valid = HasVertex(from) && HasVertex(to) && from != to && capacity >= 0;
+    if (valid)
+        capacityMatrix[from][to] = capacity;
 
-    capacityMatrix[from][to] = capacity;
-    return true;
+    return valid;
 }
 
 int Graph::Capacity(int from, int to) const
 {
-    if (!HasVertex(from) || !HasVertex(to))
-        return 0;
-
-    return capacityMatrix[from][to];
+    return HasVertex(from) && HasVertex(to) ? capacityMatrix[from][to] : 0;
 }
 
 bool Graph::HasVertex(int vertex) const

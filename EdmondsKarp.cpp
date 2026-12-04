@@ -9,21 +9,22 @@ bool EdmondsKarp::Start(const Graph& graph, int sourceVertex, int sinkVertex)
     Reset();
 
     int count = graph.VertexCount();
-    if (sourceVertex < 0 || sourceVertex >= count ||
-        sinkVertex < 0 || sinkVertex >= count || sourceVertex == sinkVertex)
-        return false;
+    bool valid = sourceVertex >= 0 && sourceVertex < count &&
+        sinkVertex >= 0 && sinkVertex < count && sourceVertex != sinkVertex;
+    if (valid)
+    {
+        vertexCount = count;
+        source = sourceVertex;
+        sink = sinkVertex;
+        finished = false;
 
-    vertexCount = count;
-    source = sourceVertex;
-    sink = sinkVertex;
-    finished = false;
+        // До первого шага поток равен нулю, поэтому остаток равен исходной ёмкости.
+        for (int from = 0; from < vertexCount; ++from)
+            for (int to = 0; to < vertexCount; ++to)
+                residual[from][to] = graph.Capacity(from, to);
+    }
 
-    // До первого шага поток равен нулю, поэтому остаток равен исходной ёмкости.
-    for (int from = 0; from < vertexCount; ++from)
-        for (int to = 0; to < vertexCount; ++to)
-            residual[from][to] = graph.Capacity(from, to);
-
-    return true;
+    return valid;
 }
 
 void EdmondsKarp::Reset()
@@ -45,44 +46,44 @@ void EdmondsKarp::Reset()
 bool EdmondsKarp::NextStep(FlowStep& step)
 {
     step = FlowStep{};
-    if (finished)
-        return false;
-
     int parent[Graph::MaxVertices];
-    if (!FindPath(parent))
+    bool pathFound = !finished && FindPath(parent);
+    if (pathFound)
+    {
+        // Идём от стока к источнику по предкам и одновременно ищем узкое место.
+        step.added = LLONG_MAX;
+        for (int vertex = sink; vertex != source; vertex = parent[vertex])
+        {
+            step.vertices[step.length++] = vertex;
+            step.added = (std::min)(step.added, residual[parent[vertex]][vertex]);
+        }
+        step.vertices[step.length++] = source;
+        std::reverse(step.vertices, step.vertices + step.length);
+
+        for (int i = 0; i + 1 < step.length; ++i)
+        {
+            int from = step.vertices[i];
+            int to = step.vertices[i + 1];
+
+            // Сначала возвращаем встречный поток. Если в графе есть ребро вперёд,
+            // остаток увеличения может пройти по нему.
+            int returned = static_cast<int>((std::min)(step.added, static_cast<long long>(flow[to][from])));
+            step.canceled[i] = returned;
+            flow[to][from] -= returned;
+            flow[from][to] += static_cast<int>(step.added - returned);
+
+            residual[from][to] -= step.added;
+            residual[to][from] += step.added;
+        }
+
+        totalFlow += step.added;
+    }
+    else
     {
         finished = true;
-        return false;
     }
 
-    // Идём от стока к источнику по предкам и одновременно ищем узкое место.
-    step.added = LLONG_MAX;
-    for (int vertex = sink; vertex != source; vertex = parent[vertex])
-    {
-        step.vertices[step.length++] = vertex;
-        step.added = (std::min)(step.added, residual[parent[vertex]][vertex]);
-    }
-    step.vertices[step.length++] = source;
-    std::reverse(step.vertices, step.vertices + step.length);
-
-    for (int i = 0; i + 1 < step.length; ++i)
-    {
-        int from = step.vertices[i];
-        int to = step.vertices[i + 1];
-
-        // Сначала возвращаем встречный поток. Если в графе есть ребро вперёд,
-        // остаток увеличения может пройти по нему.
-        int returned = static_cast<int>((std::min)(step.added, static_cast<long long>(flow[to][from])));
-        step.canceled[i] = returned;
-        flow[to][from] -= returned;
-        flow[from][to] += static_cast<int>(step.added - returned);
-
-        residual[from][to] -= step.added;
-        residual[to][from] += step.added;
-    }
-
-    totalFlow += step.added;
-    return true;
+    return pathFound;
 }
 
 bool EdmondsKarp::IsFinished() const
@@ -97,10 +98,8 @@ long long EdmondsKarp::TotalFlow() const
 
 int EdmondsKarp::EdgeFlow(int from, int to) const
 {
-    if (from < 0 || from >= vertexCount || to < 0 || to >= vertexCount)
-        return 0;
-
-    return flow[from][to];
+    bool valid = from >= 0 && from < vertexCount && to >= 0 && to < vertexCount;
+    return valid ? flow[from][to] : 0;
 }
 
 bool EdmondsKarp::FindPath(int parent[]) const
@@ -113,25 +112,23 @@ bool EdmondsKarp::FindPath(int parent[]) const
     vertices.push(source);
 
     // Очередь даёт обход в ширину. Массив предков также отмечает посещённые вершины.
-    while (!vertices.empty())
+    while (!vertices.empty() && parent[sink] == -1)
     {
         int from = vertices.front();
         vertices.pop();
 
-        for (int to = 0; to < vertexCount; ++to)
+        for (int to = 0; to < vertexCount && parent[sink] == -1; ++to)
         {
-            if (parent[to] != -1 || residual[from][to] <= 0)
-                continue;
-
-            parent[to] = from;
-            if (to == sink)
-                return true;
-
-            vertices.push(to);
+            if (parent[to] == -1 && residual[from][to] > 0)
+            {
+                parent[to] = from;
+                if (to != sink)
+                    vertices.push(to);
+            }
         }
     }
 
-    return false;
+    return parent[sink] != -1;
 }
 
 /*

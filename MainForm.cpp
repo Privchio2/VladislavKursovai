@@ -442,58 +442,63 @@ namespace MaxFlowApp
 
     bool MainForm::BeginRun()
     {
+        bool ready = false;
         if (runStarted)
-            return !algorithm->IsFinished();
-
-        if (!CommitMatrix())
-            return false;
-
-        int source = sourceBox->SelectedIndex;
-        int sink = sinkBox->SelectedIndex;
-        if (!algorithm->Start(*graph, source, sink))
         {
-            AddMessage(L"Выберите разные вершины для источника и стока.");
-            return false;
+            ready = !algorithm->IsFinished();
+        }
+        else if (CommitMatrix())
+        {
+            int source = sourceBox->SelectedIndex;
+            int sink = sinkBox->SelectedIndex;
+            ready = algorithm->Start(*graph, source, sink);
+            if (ready)
+            {
+                runStarted = true;
+                canvas->SelectedVertex = -1;
+                log->Clear();
+                AddMessage(String::Format(L"Начальная остаточная сеть. Источник {0}, сток {1}.",
+                    source + 1, sink + 1));
+                UpdateControls();
+            }
+            else
+            {
+                AddMessage(L"Выберите разные вершины для источника и стока.");
+            }
         }
 
-        runStarted = true;
-        canvas->SelectedVertex = -1;
-        log->Clear();
-        AddMessage(String::Format(L"Начальная остаточная сеть. Источник {0}, сток {1}.",
-            source + 1, sink + 1));
-        UpdateControls();
-        return true;
+        return ready;
     }
 
     void MainForm::Advance()
     {
         FlowStep step{};
-        if (!algorithm->NextStep(step))
+        if (algorithm->NextStep(step))
+        {
+            *lastStep = step;
+            ++stepNumber;
+            currentValue->Text = algorithm->TotalFlow().ToString();
+            array<String^>^ path = gcnew array<String^>(step.length);
+            for (int i = 0; i < step.length; ++i)
+                path[i] = (step.vertices[i] + 1).ToString();
+            AddMessage(String::Format(
+                L"Шаг {0}. Найден увеличивающий путь {1} с остаточной пропускной способностью {2}. Поток увеличен.",
+                stepNumber, String::Join(L" → ", path), step.added));
+
+            for (int i = 0; i + 1 < step.length; ++i)
+            {
+                if (step.canceled[i] > 0)
+                    AddMessage(String::Format(L"Отменено {0} ед. потока на исходном ребре {1} → {2}.",
+                        step.canceled[i], step.vertices[i + 1] + 1, step.vertices[i] + 1));
+            }
+        }
+        else
         {
             timer->Stop();
             maximumValue->Text = algorithm->TotalFlow().ToString();
             AddMessage(String::Format(L"Увеличивающих путей больше нет. Максимальный поток равен {0}.",
                 algorithm->TotalFlow()));
             UpdateControls();
-            canvas->Invalidate();
-            return;
-        }
-
-        *lastStep = step;
-        ++stepNumber;
-        currentValue->Text = algorithm->TotalFlow().ToString();
-        array<String^>^ path = gcnew array<String^>(step.length);
-        for (int i = 0; i < step.length; ++i)
-            path[i] = (step.vertices[i] + 1).ToString();
-        AddMessage(String::Format(
-            L"Шаг {0}. Найден увеличивающий путь {1} с остаточной пропускной способностью {2}. Поток увеличен.",
-            stepNumber, String::Join(L" → ", path), step.added));
-
-        for (int i = 0; i + 1 < step.length; ++i)
-        {
-            if (step.canceled[i] > 0)
-                AddMessage(String::Format(L"Отменено {0} ед. потока на исходном ребре {1} → {2}.",
-                    step.canceled[i], step.vertices[i + 1] + 1, step.vertices[i] + 1));
         }
         canvas->Invalidate();
     }
@@ -541,98 +546,102 @@ namespace MaxFlowApp
         dialog->ActiveControl = input;
 
         bool accepted = false;
-        while (true)
+        bool retry;
+        do
         {
             input->SelectAll();
-            if (dialog->ShowDialog(this) != System::Windows::Forms::DialogResult::OK)
-                break;
-            if (ParseCapacity(input->Text, value))
+            retry = false;
+            if (dialog->ShowDialog(this) == System::Windows::Forms::DialogResult::OK)
             {
-                accepted = true;
-                break;
+                accepted = ParseCapacity(input->Text, value);
+                retry = !accepted;
+                if (retry)
+                {
+                    error->Text = L"Введите целое число от 0 до 2 147 483 647.";
+                    dialog->ActiveControl = input;
+                }
             }
-            error->Text = L"Введите целое число от 0 до 2 147 483 647.";
-            dialog->ActiveControl = input;
-        }
+        } while (retry);
         delete dialog;
         return accepted;
     }
 
     void MainForm::CanvasClick(Object^, MouseEventArgs^ args)
     {
-        if (args->Button != System::Windows::Forms::MouseButtons::Left || runStarted || !CommitMatrix())
-            return;
-
-        int vertex = canvas->HitVertex(args->Location);
-        int previousVertex = canvas->SelectedVertex;
-        if (vertex < 0 && previousVertex < 0)
+        if (args->Button == System::Windows::Forms::MouseButtons::Left && !runStarted && CommitMatrix())
         {
-            if (graph->VertexCount() >= Graph::MaxVertices)
-                AddMessage(L"Достигнут предел: 20 вершин.");
-            else if (!canvas->CanPlaceVertex(args->Location))
-                AddMessage(L"Выберите место чуть дальше от края или другой вершины.");
-            else if (graph->AddVertex())
+            int vertex = canvas->HitVertex(args->Location);
+            int previousVertex = canvas->SelectedVertex;
+            if (vertex < 0 && previousVertex < 0)
             {
-                canvas->AddVertexPosition(args->Location);
-                RebuildMatrix();
-                UpdateTerminals();
-            }
-        }
-        else if (vertex >= 0 && previousVertex < 0)
-        {
-            canvas->SelectedVertex = vertex;
-        }
-        else
-        {
-            canvas->SelectedVertex = -1;
-            if (vertex >= 0 && vertex != previousVertex)
-            {
-                int capacity = graph->Capacity(previousVertex, vertex);
-                if (AskCapacity(previousVertex, vertex, capacity))
+                if (graph->VertexCount() >= Graph::MaxVertices)
+                    AddMessage(L"Достигнут предел: 20 вершин.");
+                else if (!canvas->CanPlaceVertex(args->Location))
+                    AddMessage(L"Выберите место чуть дальше от края или другой вершины.");
+                else if (graph->AddVertex())
                 {
-                    graph->SetCapacity(previousVertex, vertex, capacity);
-                    matrix->Rows[previousVertex]->Cells[vertex]->Value = capacity.ToString();
+                    canvas->AddVertexPosition(args->Location);
+                    RebuildMatrix();
+                    UpdateTerminals();
                 }
             }
-        }
+            else if (vertex >= 0 && previousVertex < 0)
+            {
+                canvas->SelectedVertex = vertex;
+            }
+            else
+            {
+                canvas->SelectedVertex = -1;
+                if (vertex >= 0 && vertex != previousVertex)
+                {
+                    int capacity = graph->Capacity(previousVertex, vertex);
+                    if (AskCapacity(previousVertex, vertex, capacity))
+                    {
+                        graph->SetCapacity(previousVertex, vertex, capacity);
+                        matrix->Rows[previousVertex]->Cells[vertex]->Value = capacity.ToString();
+                    }
+                }
+            }
 
-        UpdateControls();
-        canvas->Invalidate();
+            UpdateControls();
+            canvas->Invalidate();
+        }
     }
 
     void MainForm::TerminalChanged(Object^ sender, EventArgs^)
     {
-        if (updatingTerminals)
-            return;
-        if (sender == sinkBox)
-            sinkChosen = true;
-        canvas->Source = sourceBox->SelectedIndex;
-        canvas->Sink = sinkBox->SelectedIndex;
-        canvas->Invalidate();
-        UpdateControls();
+        if (!updatingTerminals)
+        {
+            if (sender == sinkBox)
+                sinkChosen = true;
+            canvas->Source = sourceBox->SelectedIndex;
+            canvas->Sink = sinkBox->SelectedIndex;
+            canvas->Invalidate();
+            UpdateControls();
+        }
     }
 
     bool MainForm::CommitMatrix()
     {
         // При запуске и работе мышью проверяем также ещё не подтверждённый текст ячейки.
-        if (matrix->IsCurrentCellInEditMode &&
-            !CheckMatrixInput(matrix->CurrentCell, matrix->EditingControl->Text))
-            return false;
-        return matrix->EndEdit();
+        bool valid = !matrix->IsCurrentCellInEditMode ||
+            CheckMatrixInput(matrix->CurrentCell, matrix->EditingControl->Text);
+        return valid && matrix->EndEdit();
     }
 
     bool MainForm::CheckMatrixInput(DataGridViewCell^ cell, String^ text)
     {
         int capacity;
-        if (ParseCapacity(text, capacity))
-            return true;
-
-        String^ message = L"Введите целое число от 0 до 2 147 483 647. Esc отменяет ввод.";
-        if (cell->ErrorText != message)
-            AddMessage(message);
-        cell->ErrorText = message;
-        hint->Text = message;
-        return false;
+        bool valid = ParseCapacity(text, capacity);
+        if (!valid)
+        {
+            String^ message = L"Введите целое число от 0 до 2 147 483 647. Esc отменяет ввод.";
+            if (cell->ErrorText != message)
+                AddMessage(message);
+            cell->ErrorText = message;
+            hint->Text = message;
+        }
+        return valid;
     }
 
     void MainForm::ValidateCell(Object^, DataGridViewCellValidatingEventArgs^ args)
@@ -650,16 +659,17 @@ namespace MaxFlowApp
     {
         int row = args->RowIndex;
         int column = args->ColumnIndex;
-        if (row < 0 || column < 0 || row == column)
-            return;
-        DataGridViewCell^ cell = matrix->Rows[row]->Cells[column];
-        cell->ErrorText = L"";
-        int capacity;
-        if (ParseCapacity(Convert::ToString(cell->Value), capacity))
-            graph->SetCapacity(row, column, capacity);
-        cell->Value = graph->Capacity(row, column).ToString();
-        canvas->Invalidate();
-        UpdateControls();
+        if (row >= 0 && column >= 0 && row != column)
+        {
+            DataGridViewCell^ cell = matrix->Rows[row]->Cells[column];
+            cell->ErrorText = L"";
+            int capacity;
+            if (ParseCapacity(Convert::ToString(cell->Value), capacity))
+                graph->SetCapacity(row, column, capacity);
+            cell->Value = graph->Capacity(row, column).ToString();
+            canvas->Invalidate();
+            UpdateControls();
+        }
     }
 
     void MainForm::StepClick(Object^, EventArgs^)
@@ -690,47 +700,48 @@ namespace MaxFlowApp
 
     void MainForm::ExampleClick(Object^, EventArgs^)
     {
-        if (!CommitMatrix())
-            return;
+        if (CommitMatrix())
+        {
+            graph->Clear();
+            canvas->ClearPositions();
+            sinkChosen = false;
+            sourceBox->SelectedIndex = -1;
+            for (int i = 0; i < 6; ++i)
+                graph->AddVertex();
+            canvas->SetVertexPosition(0, PointF(0.10f, 0.49f));
+            canvas->SetVertexPosition(1, PointF(0.33f, 0.20f));
+            canvas->SetVertexPosition(2, PointF(0.33f, 0.80f));
+            canvas->SetVertexPosition(3, PointF(0.65f, 0.20f));
+            canvas->SetVertexPosition(4, PointF(0.65f, 0.80f));
+            canvas->SetVertexPosition(5, PointF(0.90f, 0.49f));
 
-        graph->Clear();
-        canvas->ClearPositions();
-        sinkChosen = false;
-        sourceBox->SelectedIndex = -1;
-        for (int i = 0; i < 6; ++i)
-            graph->AddVertex();
-        canvas->SetVertexPosition(0, PointF(0.10f, 0.49f));
-        canvas->SetVertexPosition(1, PointF(0.33f, 0.20f));
-        canvas->SetVertexPosition(2, PointF(0.33f, 0.80f));
-        canvas->SetVertexPosition(3, PointF(0.65f, 0.20f));
-        canvas->SetVertexPosition(4, PointF(0.65f, 0.80f));
-        canvas->SetVertexPosition(5, PointF(0.90f, 0.49f));
+            // На втором шаге обратный переход 4 → 2 снимет поток с ребра 2 → 4.
+            graph->SetCapacity(0, 1, 1);
+            graph->SetCapacity(0, 2, 1);
+            graph->SetCapacity(1, 3, 1);
+            graph->SetCapacity(1, 4, 1);
+            graph->SetCapacity(2, 3, 1);
+            graph->SetCapacity(3, 5, 1);
+            graph->SetCapacity(4, 5, 1);
 
-        // На втором шаге обратный переход 4 → 2 снимет поток с ребра 2 → 4.
-        graph->SetCapacity(0, 1, 1);
-        graph->SetCapacity(0, 2, 1);
-        graph->SetCapacity(1, 3, 1);
-        graph->SetCapacity(1, 4, 1);
-        graph->SetCapacity(2, 3, 1);
-        graph->SetCapacity(3, 5, 1);
-        graph->SetCapacity(4, 5, 1);
-
-        RebuildMatrix();
-        UpdateTerminals();
-        ResetRun();
-        AddMessage(L"Загружен пример. На втором шаге можно увидеть обратный переход в остаточной сети.");
+            RebuildMatrix();
+            UpdateTerminals();
+            ResetRun();
+            AddMessage(L"Загружен пример. На втором шаге можно увидеть обратный переход в остаточной сети.");
+        }
     }
 
     void MainForm::ClearClick(Object^, EventArgs^)
     {
-        if (!CommitMatrix())
-            return;
-        graph->Clear();
-        canvas->ClearPositions();
-        sinkChosen = false;
-        RebuildMatrix();
-        UpdateTerminals();
-        ResetRun();
+        if (CommitMatrix())
+        {
+            graph->Clear();
+            canvas->ClearPositions();
+            sinkChosen = false;
+            RebuildMatrix();
+            UpdateTerminals();
+            ResetRun();
+        }
     }
 
     void MainForm::SpeedChanged(Object^, EventArgs^)

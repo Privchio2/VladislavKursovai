@@ -47,30 +47,31 @@ namespace MaxFlowApp
 
     int GraphCanvas::HitVertex(Point location)
     {
-        for (int vertex = positionCount - 1; vertex >= 0; --vertex)
+        int hit = -1;
+        for (int vertex = positionCount - 1; vertex >= 0 && hit == -1; --vertex)
         {
             PointF center = CanvasPosition(positions[vertex]);
             float dx = center.X - location.X;
             float dy = center.Y - location.Y;
             if (dx * dx + dy * dy <= VertexRadius * VertexRadius)
-                return vertex;
+                hit = vertex;
         }
-        return -1;
+        return hit;
     }
 
     bool GraphCanvas::CanPlaceVertex(Point location)
     {
         PointF candidate = CanvasPosition(RelativePosition(location));
         const int minimumDistance = 2 * VertexRadius + 14;
-        for (int vertex = 0; vertex < positionCount; ++vertex)
+        bool canPlace = true;
+        for (int vertex = 0; vertex < positionCount && canPlace; ++vertex)
         {
             PointF center = CanvasPosition(positions[vertex]);
             float dx = center.X - candidate.X;
             float dy = center.Y - candidate.Y;
-            if (dx * dx + dy * dy < minimumDistance * minimumDistance)
-                return false;
+            canPlace = dx * dx + dy * dy >= minimumDistance * minimumDistance;
         }
-        return true;
+        return canPlace;
     }
 
     void GraphCanvas::AddVertexPosition(Point location)
@@ -87,13 +88,13 @@ namespace MaxFlowApp
 
     void GraphCanvas::SetVertexPosition(int vertex, PointF relativePosition)
     {
-        if (vertex < 0 || vertex >= Graph::MaxVertices)
-            return;
-
-        // Координаты хранятся в долях ширины и высоты, чтобы граф масштабировался вместе с окном.
-        positions[vertex] = relativePosition;
-        positionCount = Math::Max(positionCount, vertex + 1);
-        Invalidate();
+        if (vertex >= 0 && vertex < Graph::MaxVertices)
+        {
+            // Координаты хранятся в долях ширины и высоты, чтобы граф масштабировался вместе с окном.
+            positions[vertex] = relativePosition;
+            positionCount = Math::Max(positionCount, vertex + 1);
+            Invalidate();
+        }
     }
 
     bool GraphCanvas::EdgePoints(int from, int to, float offset, PointF% start, PointF% end)
@@ -104,15 +105,16 @@ namespace MaxFlowApp
         float dy = second.Y - first.Y;
         float length = static_cast<float>(Math::Sqrt(dx * dx + dy * dy));
         float trim = static_cast<float>(Math::Sqrt(VertexRadius * VertexRadius - offset * offset));
-        if (length <= 2 * trim)
-            return false;
-
-        float x = dx / length;
-        float y = dy / length;
-        // Сдвиг вдоль нормали разводит рёбра между одной парой вершин.
-        start = PointF(first.X + x * trim - y * offset, first.Y + y * trim + x * offset);
-        end = PointF(second.X - x * trim - y * offset, second.Y - y * trim + x * offset);
-        return true;
+        bool hasSpace = length > 2 * trim;
+        if (hasSpace)
+        {
+            float x = dx / length;
+            float y = dy / length;
+            // Сдвиг вдоль нормали разводит рёбра между одной парой вершин.
+            start = PointF(first.X + x * trim - y * offset, first.Y + y * trim + x * offset);
+            end = PointF(second.X - x * trim - y * offset, second.Y - y * trim + x * offset);
+        }
+        return hasSpace;
     }
 
     void GraphCanvas::DrawArrow(Graphics^ painter, PointF start, PointF end, Color color)
@@ -139,54 +141,54 @@ namespace MaxFlowApp
     {
         float offset = graph->Capacity(to, from) > 0 ? 8.0f : 0.0f;
         PointF start, end;
-        if (!EdgePoints(from, to, offset, start, end))
-            return;
-
-        Color blue = Color::FromArgb(40, 88, 203);
-        Color teal = Color::FromArgb(18, 128, 120);
-        Color lineColor = Color::FromArgb(143, 157, 177);
-        if (highlighted)
+        if (EdgePoints(from, to, offset, start, end))
         {
-            Pen^ highlight = gcnew Pen(Color::FromArgb(76, blue), 10.0f);
-            painter->DrawLine(highlight, start, end);
-            delete highlight;
-            lineColor = blue;
+            Color blue = Color::FromArgb(40, 88, 203);
+            Color teal = Color::FromArgb(18, 128, 120);
+            Color lineColor = Color::FromArgb(143, 157, 177);
+            if (highlighted)
+            {
+                Pen^ highlight = gcnew Pen(Color::FromArgb(76, blue), 10.0f);
+                painter->DrawLine(highlight, start, end);
+                delete highlight;
+                lineColor = blue;
+            }
+
+            Pen^ edgePen = gcnew Pen(lineColor, 2.0f);
+            painter->DrawLine(edgePen, start, end);
+            delete edgePen;
+
+            int capacity = graph->Capacity(from, to);
+            int flow = algorithm == nullptr ? 0 : algorithm->EdgeFlow(from, to);
+            if (flow > 0)
+            {
+                // Доля длины цветной части соответствует отношению потока к ёмкости.
+                float fraction = static_cast<float>(static_cast<double>(flow) / capacity);
+                PointF filledTo(start.X + (end.X - start.X) * fraction,
+                    start.Y + (end.Y - start.Y) * fraction);
+                Pen^ flowPen = gcnew Pen(teal, 4.0f);
+                painter->DrawLine(flowPen, start, filledTo);
+                delete flowPen;
+            }
+
+            DrawArrow(painter, start, end, flow == capacity && !highlighted ? teal : lineColor);
         }
-
-        Pen^ edgePen = gcnew Pen(lineColor, 2.0f);
-        painter->DrawLine(edgePen, start, end);
-        delete edgePen;
-
-        int capacity = graph->Capacity(from, to);
-        int flow = algorithm == nullptr ? 0 : algorithm->EdgeFlow(from, to);
-        if (flow > 0)
-        {
-            // Доля длины цветной части соответствует отношению потока к ёмкости.
-            float fraction = static_cast<float>(static_cast<double>(flow) / capacity);
-            PointF filledTo(start.X + (end.X - start.X) * fraction,
-                start.Y + (end.Y - start.Y) * fraction);
-            Pen^ flowPen = gcnew Pen(teal, 4.0f);
-            painter->DrawLine(flowPen, start, filledTo);
-            delete flowPen;
-        }
-
-        DrawArrow(painter, start, end, flow == capacity && !highlighted ? teal : lineColor);
     }
 
     void GraphCanvas::DrawReverseEdge(Graphics^ painter, int from, int to)
     {
         float offset = graph->Capacity(from, to) > 0 ? 14.0f : 6.0f;
         PointF start, end;
-        if (!EdgePoints(to, from, offset, start, end))
-            return;
-
-        // Остаточный переход идёт в направлении, обратном исходному ребру.
-        Color amber = Color::FromArgb(174, 89, 15);
-        Pen^ reversePen = gcnew Pen(amber, 3.0f);
-        reversePen->DashStyle = DashStyle::Dash;
-        painter->DrawLine(reversePen, end, start);
-        delete reversePen;
-        DrawArrow(painter, end, start, amber);
+        if (EdgePoints(to, from, offset, start, end))
+        {
+            // Остаточный переход идёт в направлении, обратном исходному ребру.
+            Color amber = Color::FromArgb(174, 89, 15);
+            Pen^ reversePen = gcnew Pen(amber, 3.0f);
+            reversePen->DashStyle = DashStyle::Dash;
+            painter->DrawLine(reversePen, end, start);
+            delete reversePen;
+            DrawArrow(painter, end, start, amber);
+        }
     }
 
     void GraphCanvas::DrawEdgeLabel(Graphics^ painter, Drawing::Font^ font, int from, int to,
@@ -194,55 +196,50 @@ namespace MaxFlowApp
     {
         float offset = graph->Capacity(to, from) > 0 ? 8.0f : 0.0f;
         PointF start, end;
-        if (!EdgePoints(from, to, offset, start, end))
-            return;
-
-        int flow = algorithm == nullptr ? 0 : algorithm->EdgeFlow(from, to);
-        String^ text = String::Format(L"{0} / {1}", flow, graph->Capacity(from, to));
-        SizeF textSize = painter->MeasureString(text, font);
-
-        float dx = end.X - start.X;
-        float dy = end.Y - start.Y;
-        float length = static_cast<float>(Math::Sqrt(dx * dx + dy * dy));
-        float normalX = -dy / length;
-        float normalY = dx / length;
-        float labelOffset = (Math::Abs(normalX) * textSize.Width + Math::Abs(normalY) * textSize.Height) / 2 + 3.0f;
-        RectangleF bounds;
-        const float anchors[] = { 0.50f, 0.35f, 0.65f };
-        // При пересечении подписей пробуем сдвинуть новую подпись вдоль ребра.
-        for (int i = 0; i < 3; ++i)
+        if (EdgePoints(from, to, offset, start, end))
         {
-            float x = start.X + dx * anchors[i] + normalX * labelOffset;
-            float y = start.Y + dy * anchors[i] + normalY * labelOffset;
-            float left = Math::Max(1.0f, Math::Min(x - textSize.Width / 2, ClientSize.Width - textSize.Width - 1));
-            float top = Math::Max(1.0f, Math::Min(y - textSize.Height / 2, ClientSize.Height - textSize.Height - 1));
-            RectangleF candidate(left, top, textSize.Width, textSize.Height);
-            if (i == 0)
-                bounds = candidate;
+            int flow = algorithm == nullptr ? 0 : algorithm->EdgeFlow(from, to);
+            String^ text = String::Format(L"{0} / {1}", flow, graph->Capacity(from, to));
+            SizeF textSize = painter->MeasureString(text, font);
 
-            bool intersects = false;
-            for each (RectangleF label in labels)
+            float dx = end.X - start.X;
+            float dy = end.Y - start.Y;
+            float length = static_cast<float>(Math::Sqrt(dx * dx + dy * dy));
+            float normalX = -dy / length;
+            float normalY = dx / length;
+            float labelOffset = (Math::Abs(normalX) * textSize.Width + Math::Abs(normalY) * textSize.Height) / 2 + 3.0f;
+            RectangleF bounds;
+            const float anchors[] = { 0.50f, 0.35f, 0.65f };
+            bool positionFound = false;
+            // При пересечении подписей пробуем сдвинуть новую подпись вдоль ребра.
+            for (int i = 0; i < 3 && !positionFound; ++i)
             {
-                if (candidate.IntersectsWith(label))
+                float x = start.X + dx * anchors[i] + normalX * labelOffset;
+                float y = start.Y + dy * anchors[i] + normalY * labelOffset;
+                float left = Math::Max(1.0f, Math::Min(x - textSize.Width / 2, ClientSize.Width - textSize.Width - 1));
+                float top = Math::Max(1.0f, Math::Min(y - textSize.Height / 2, ClientSize.Height - textSize.Height - 1));
+                RectangleF candidate(left, top, textSize.Width, textSize.Height);
+                if (i == 0)
+                    bounds = candidate;
+
+                bool intersects = false;
+                for (int j = 0; j < labels->Count && !intersects; ++j)
+                    intersects = candidate.IntersectsWith(labels[j]);
+                if (!intersects)
                 {
-                    intersects = true;
-                    break;
+                    bounds = candidate;
+                    positionFound = true;
                 }
             }
-            if (!intersects)
-            {
-                bounds = candidate;
-                break;
-            }
-        }
 
-        labels->Add(bounds);
-        SolidBrush^ background = gcnew SolidBrush(Color::FromArgb(245, Color::White));
-        SolidBrush^ foreground = gcnew SolidBrush(Color::FromArgb(43, 61, 87));
-        painter->FillRectangle(background, bounds);
-        painter->DrawString(text, font, foreground, bounds.Location);
-        delete foreground;
-        delete background;
+            labels->Add(bounds);
+            SolidBrush^ background = gcnew SolidBrush(Color::FromArgb(245, Color::White));
+            SolidBrush^ foreground = gcnew SolidBrush(Color::FromArgb(43, 61, 87));
+            painter->FillRectangle(background, bounds);
+            painter->DrawString(text, font, foreground, bounds.Location);
+            delete foreground;
+            delete background;
+        }
     }
 
     void GraphCanvas::DrawVertex(Graphics^ painter, Drawing::Font^ font, int vertex)
@@ -297,45 +294,43 @@ namespace MaxFlowApp
                 painter->FillEllipse(dotBrush, x, y, 2, 2);
         delete dotBrush;
 
-        if (graph == nullptr)
-            return;
-
-        int vertexCount = Math::Min(graph->VertexCount(), positionCount);
-        if (vertexCount == 0)
-            return;
-
-        for (int from = 0; from < vertexCount; ++from)
-            for (int to = 0; to < vertexCount; ++to)
-                if (graph->Capacity(from, to) > 0)
-                    DrawEdge(painter, from, to, false);
-
-        // Выбранный путь рисуется поверх обычных рёбер, чтобы оставаться заметным на пересечениях.
-        if (lastStep != nullptr)
+        int vertexCount = graph == nullptr ? 0 : Math::Min(graph->VertexCount(), positionCount);
+        if (vertexCount > 0)
         {
-            for (int i = 0; i + 1 < lastStep->length; ++i)
+            for (int from = 0; from < vertexCount; ++from)
+                for (int to = 0; to < vertexCount; ++to)
+                    if (graph->Capacity(from, to) > 0)
+                        DrawEdge(painter, from, to, false);
+
+            // Выбранный путь рисуется поверх обычных рёбер, чтобы оставаться заметным на пересечениях.
+            if (lastStep != nullptr)
             {
-                int from = lastStep->vertices[i];
-                int to = lastStep->vertices[i + 1];
-                if (from >= vertexCount || to >= vertexCount)
-                    continue;
-                if (lastStep->added > lastStep->canceled[i])
-                    DrawEdge(painter, from, to, true);
-                if (lastStep->canceled[i] > 0)
-                    DrawReverseEdge(painter, from, to);
+                for (int i = 0; i + 1 < lastStep->length; ++i)
+                {
+                    int from = lastStep->vertices[i];
+                    int to = lastStep->vertices[i + 1];
+                    if (from < vertexCount && to < vertexCount)
+                    {
+                        if (lastStep->added > lastStep->canceled[i])
+                            DrawEdge(painter, from, to, true);
+                        if (lastStep->canceled[i] > 0)
+                            DrawReverseEdge(painter, from, to);
+                    }
+                }
             }
+
+            Drawing::Font^ edgeFont = gcnew Drawing::Font(L"Segoe UI", 9.0f);
+            Drawing::Font^ vertexFont = gcnew Drawing::Font(L"Segoe UI", 11.0f, FontStyle::Bold);
+            List<RectangleF>^ labels = gcnew List<RectangleF>();
+            for (int from = 0; from < vertexCount; ++from)
+                for (int to = 0; to < vertexCount; ++to)
+                    if (graph->Capacity(from, to) > 0)
+                        DrawEdgeLabel(painter, edgeFont, from, to, labels);
+
+            for (int vertex = 0; vertex < vertexCount; ++vertex)
+                DrawVertex(painter, vertexFont, vertex);
+            delete vertexFont;
+            delete edgeFont;
         }
-
-        Drawing::Font^ edgeFont = gcnew Drawing::Font(L"Segoe UI", 9.0f);
-        Drawing::Font^ vertexFont = gcnew Drawing::Font(L"Segoe UI", 11.0f, FontStyle::Bold);
-        List<RectangleF>^ labels = gcnew List<RectangleF>();
-        for (int from = 0; from < vertexCount; ++from)
-            for (int to = 0; to < vertexCount; ++to)
-                if (graph->Capacity(from, to) > 0)
-                    DrawEdgeLabel(painter, edgeFont, from, to, labels);
-
-        for (int vertex = 0; vertex < vertexCount; ++vertex)
-            DrawVertex(painter, vertexFont, vertex);
-        delete vertexFont;
-        delete edgeFont;
     }
 }
